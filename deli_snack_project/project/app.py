@@ -1,13 +1,14 @@
 import os
 from io import BytesIO
 from datetime import datetime
-from flask import Flask, render_template, request, redirect, url_for, session, flash, send_file
+from flask import Flask, render_template, request, redirect, url_for, session, flash, send_file, jsonify
 from werkzeug.security import generate_password_hash, check_password_hash
 from flask_mail import Mail, Message
 from reportlab.lib import colors 
 from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
 from CPostgreSQL import f_conectar
+from gemini_service import recomendar, IAError
 
 app = Flask(__name__)
 # Llave secreta requerida para manejar sesiones
@@ -24,10 +25,6 @@ EMOJIS = {
 @app.template_filter("emoji")
 def emoji_producto(nombre):
     return EMOJIS.get(str(nombre).lower().strip(), "🍬")
-
-# Configuración de Flask-Mail
-app.config['MAIL_SERVER'] = os.getenv('MAIL_SERVER', 'smtp.gmail.com')
-...
 
 # Configuración de Flask-Mail
 app.config['MAIL_SERVER'] = os.getenv('MAIL_SERVER', 'smtp.gmail.com')
@@ -573,6 +570,50 @@ def aguinaldos():
         print(f"Error en ruta /aguinaldos: {e}")
 
     return render_template("aguinaldos.html", lista_dulces=dulces, usuario=session.get("usuario_nombre"))
+
+
+# -------------------------------------------------------------
+# 5.1 IA: RECOMENDADOR INTELIGENTE DE DULCES Y PIÑATAS (Gemini)
+# -------------------------------------------------------------
+@app.route("/api/recomendar", methods=["POST"])
+def api_recomendar():
+    if "usuario_id" not in session:
+        return jsonify({"error": "Inicia sesión para usar el asistente."}), 401
+
+    datos = request.get_json(silent=True) or {}
+    evento = str(datos.get("evento", "")).strip()
+    if len(evento) < 10:
+        return jsonify({"error": "Cuéntame un poco más de tu evento (edad, invitados, temática y presupuesto)."}), 400
+    if len(evento) > 500:
+        return jsonify({"error": "El mensaje es muy largo, resúmelo a máximo 500 caracteres."}), 400
+
+    try:
+        dulces = [
+            {"id": f[0], "nombre": f[1], "gramaje": f[2], "precio": float(f[3]),
+             "categoria": f[4], "stock": f[5]}
+            for f in consultar(
+                "SELECT id_dulce, nombre, gramaje, precio, categoria, stock "
+                "FROM dulces WHERE activo = TRUE AND stock > 0 ORDER BY nombre ASC;"
+            )
+        ]
+        pinatas = [
+            {"forma": f[0], "tamano": f[1], "precio": float(f[2])}
+            for f in consultar(
+                "SELECT forma, tamano, precio_base FROM pinatas WHERE activo = TRUE ORDER BY id_pinata ASC;"
+            )
+        ]
+    except Exception as e:
+        print(f"Error al leer inventario para la IA: {e}")
+        return jsonify({"error": "No se pudo consultar el inventario. Intenta de nuevo."}), 500
+
+    try:
+        return jsonify(recomendar(evento, dulces, pinatas))
+    except IAError as e:
+        return jsonify({"error": str(e)}), 503
+    except Exception as e:
+        print(f"Error inesperado en /api/recomendar: {e}")
+        return jsonify({"error": "Ocurrió un error inesperado con el asistente."}), 500
+
 
 @app.route('/guardar_aguinaldo', methods=['POST'])
 def guardar_aguinaldo():

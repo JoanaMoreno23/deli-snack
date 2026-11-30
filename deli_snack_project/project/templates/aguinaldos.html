@@ -30,11 +30,43 @@
   .ds-cart-summary { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
   .ds-cart-row { display: flex; justify-content: space-between; font-size: 0.85rem; color: var(--ink-soft); margin-bottom: 6px; }
   .ds-cart-total { display: flex; justify-content: space-between; font-family: 'Baloo 2', sans-serif; font-weight: 700; font-size: 1.3rem; color: var(--pink-dark); margin: 8px 0 16px; }
+  /* ---- Asistente de fiesta con IA ---- */
+  .ds-ia { padding: 22px; margin-bottom: 26px; border: 1.5px dashed var(--pink); }
+  .ds-ia h3 { color: var(--pink); margin-bottom: 4px; }
+  .ds-ia .sub { color: var(--ink-soft); font-size: 0.88rem; margin-bottom: 14px; }
+  .ds-ia textarea { resize: vertical; min-height: 70px; }
+  .ds-ia-actions { display: flex; align-items: center; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
+  .ds-ia-ej { font-size: 0.78rem; color: var(--ink-soft); }
+  .ds-ia-ej a { color: var(--pink-dark); cursor: pointer; text-decoration: underline; margin-right: 8px; }
+  .ds-ia-result { margin-top: 18px; }
+  .ds-ia-msg { background: var(--pink-light); border-radius: 14px; padding: 12px 14px; font-size: 0.92rem; margin-bottom: 12px; }
+  .ds-ia-item { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px dashed var(--line); font-size: 0.88rem; }
+  .ds-ia-item small { display: block; color: var(--ink-soft); }
+  .ds-ia-total { display: flex; justify-content: space-between; font-weight: 700; margin-top: 10px; color: var(--pink-dark); }
+  .ds-ia-pinata { margin-top: 14px; padding: 12px 14px; border-radius: 14px; background: var(--cream); font-size: 0.88rem; }
+  .ds-ia-error { color: #b3261e; font-size: 0.9rem; }
+  .ds-ia-loading { color: var(--ink-soft); font-size: 0.9rem; }
+  @media (max-width: 900px) { .ds-agu-grid { grid-template-columns: 1fr; } }
 </style>
 
 <div class="ds-agu-head">
   <h1>Diseñador de Aguinaldo Virtual</h1>
   <p>Selecciona tus dulces preferidos y colócalos dentro del aguinaldo festivo</p>
+</div>
+
+<div class="ds-card ds-card-flat ds-ia">
+  <h3>✨ Asistente de Fiesta con IA</h3>
+  <p class="sub">Cuéntanos tu evento y te sugerimos qué dulces llevar y qué piñata conviene, según lo que tenemos en inventario.</p>
+  <textarea id="iaEvento" class="ds-input" maxlength="500"
+    placeholder="Ej. Fiesta infantil de 8 años, 25 niños, temática de superhéroes, presupuesto medio"></textarea>
+  <div class="ds-ia-actions">
+    <button type="button" class="ds-btn ds-btn-sm" id="iaBtn" onclick="pedirRecomendacion()">Recomendar</button>
+    <span class="ds-ia-ej">Ejemplos:
+      <a onclick="iaEjemplo(this)">Cumpleaños de 5 años con temática de dinosaurios para 20 niños, presupuesto de $500</a>
+      <a onclick="iaEjemplo(this)">Posada de oficina para 30 personas, dulces tradicionales, presupuesto alto</a>
+    </span>
+  </div>
+  <div class="ds-ia-result" id="iaResultado"></div>
 </div>
 
 <div class="ds-filter-row">
@@ -49,13 +81,13 @@
     {% for d in lista_dulces %}
     <div class="ds-card ds-card-flat ds-product" data-cat="{{ d.categoria }}">
       <div class="ds-product-img">
-        {{ d.nombre | emoji }}
+        {% if d.categoria == 'Paletas' %}🍭{% elif d.categoria == 'Chicles' %}🍬{% elif d.categoria == 'Botana' %}🥜{% elif d.categoria == 'Chocolate' %}🍫{% elif d.categoria == 'Cremas' %}🍮{% elif d.categoria == 'Enchilados' %}🌶️{% else %}🍡{% endif %}
       </div>
       <h4>{{ d.nombre }}</h4>
       <span class="gram">{{ d.gramaje }} por pieza</span>
       <span class="price">${{ "%.2f"|format(d.precio) }}</span>
       <div class="ds-add-row">
-        <input type="number" min="0" value="0" class="cantidad" data-precio="{{ d.precio }}" data-nombre="{{ d.nombre }}">
+        <input type="number" min="0" value="0" class="cantidad" data-id="{{ d.id }}" data-precio="{{ d.precio }}" data-nombre="{{ d.nombre }}">
         <button type="button" class="ds-btn ds-btn-sm" onclick="agregar(this)">+ Agregar</button>
       </div>
     </div>
@@ -80,6 +112,7 @@
     </form>
 </div>
 </div>
+</div>
 {% endblock %}
 
 {% block scripts %}
@@ -102,6 +135,80 @@ function agregar(btn) {
   renderCart();
 }
 document.querySelectorAll('.cantidad').forEach(el => el.addEventListener('input', renderCart));
+
+// ---------- Asistente de fiesta con IA (Gemini) ----------
+let propuestaIA = null;
+
+function esc(t) {
+  const d = document.createElement('div');
+  d.textContent = t == null ? '' : String(t);
+  return d.innerHTML;
+}
+
+function iaEjemplo(a) {
+  document.getElementById('iaEvento').value = a.textContent;
+}
+
+async function pedirRecomendacion() {
+  const evento = document.getElementById('iaEvento').value.trim();
+  const out = document.getElementById('iaResultado');
+  const btn = document.getElementById('iaBtn');
+  propuestaIA = null;
+  out.innerHTML = '<p class="ds-ia-loading">🍬 Armando tu propuesta…</p>';
+  btn.disabled = true;
+  try {
+    const resp = await fetch('/api/recomendar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ evento })
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || 'No se pudo generar la propuesta.');
+    propuestaIA = data;
+    pintarPropuesta(data);
+  } catch (err) {
+    out.innerHTML = '<p class="ds-ia-error">' + esc(err.message) + '</p>';
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function pintarPropuesta(p) {
+  const out = document.getElementById('iaResultado');
+  let html = '';
+  if (p.mensaje) html += '<div class="ds-ia-msg">' + esc(p.mensaje) + '</div>';
+  if (p.dulces.length) {
+    html += p.dulces.map(d =>
+      '<div class="ds-ia-item"><span><strong>' + esc(d.nombre) + '</strong> x' + d.cantidad +
+      ' <small>' + esc(d.gramaje) + ' por pieza · ' + d.gramos + ' g en total' +
+      (d.motivo ? ' · ' + esc(d.motivo) : '') + '</small></span>' +
+      '<span>$' + d.subtotal.toFixed(2) + '</span></div>').join('');
+    html += '<div class="ds-ia-total"><span>Presupuesto estimado en dulces (' + p.gramos_total + ' g)</span><span>$' +
+            p.total_dulces.toFixed(2) + ' MXN</span></div>';
+  }
+  if (p.pinata) {
+    html += '<div class="ds-ia-pinata">🪅 <strong>Piñata sugerida:</strong> ' + esc(p.pinata.forma) + ' ' +
+            esc(p.pinata.tamano) + ' (desde $' + p.pinata.precio_base.toFixed(2) + ' MXN)' +
+            (p.pinata.diseno ? '<br>' + esc(p.pinata.diseno) : '') +
+            '<br><a href="/pinatas" style="color:var(--pink-dark);text-decoration:underline">Personalizarla en el Creador de Piñatas</a></div>';
+  }
+  if (p.consejo) html += '<p class="ds-ia-ej" style="margin-top:10px">💡 ' + esc(p.consejo) + '</p>';
+  if (p.dulces.length) {
+    html += '<button type="button" class="ds-btn ds-btn-sm" style="margin-top:14px" onclick="aplicarPropuesta()">Agregar sugerencia a mi bolsa</button>';
+  }
+  out.innerHTML = html;
+}
+
+function aplicarPropuesta() {
+  if (!propuestaIA) return;
+  document.querySelectorAll('.cantidad').forEach(el => { el.value = 0; });
+  propuestaIA.dulces.forEach(d => {
+    const el = document.querySelector('.cantidad[data-id="' + d.id_dulce + '"]');
+    if (el) el.value = d.cantidad;
+  });
+  renderCart();
+  document.querySelector('.ds-cart').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
 
 function renderCart() {
   const items = [...document.querySelectorAll('.cantidad')].filter(el => parseInt(el.value) > 0);

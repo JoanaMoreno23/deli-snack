@@ -80,11 +80,18 @@
 </div>
 
 <script>
+const CORREOS = {
+  cliente: 'cliente@delisnack.com',
+  admin: 'admin@delisnack.com'
+};
+
 function setTab(tab) {
   document.getElementById('tabCliente').classList.toggle('active', tab === 'cliente');
   document.getElementById('tabAdmin').classList.toggle('active', tab === 'admin');
-  document.getElementById('correoInput').placeholder = tab === 'admin' ? 'admin@delisnack.mx' : 'ejemplo@delisnack.mx';
+  document.getElementById('correoInput').value = CORREOS[tab];
 }
+// Al abrir la página, la pestaña "Cliente" viene activa con su correo
+setTab('cliente');
 </script>
 </body>
 </html>
